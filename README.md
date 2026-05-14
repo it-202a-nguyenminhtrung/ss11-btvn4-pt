@@ -10,8 +10,85 @@
    - OUT v_msg VARCHAR(255)
 2. Đề xuất 2 giải pháp: Bằng kiến thức về cấu trúc rẽ nhánh hoặc mệnh đề truy vấn linh hoạt, hãy đề xuất bằng lời ít nhất 2 cách viết logic bên trong Procedure để xử lý yêu cầu "tìm theo ID hoặc Phone".
    Đề xuất 2 giải pháp:
-   - Thức nhất em sẽ dùng if việc dùng if và elseif liên tục so sánh từng trạng thái của 2 tham số truyền vào như trường hợp có id mà không có điện thoại có điện thoại mà không có id có hoặc không có cả 2.
-   - Thứ 2 em sẽ dùng select linh hoạt khi em sẽ join 2 bảng lại và lấy ra tổng nợ sau đó check tổng nợ có = 0 không
+   - Thứ nhất em sẽ dùng cú pháp câu lệnh rẽ nhánh để duyệt ra từng trường hợp trường hợp 1 là kiểm tra cả id và phone đều null, trường hợp 2 kiểm tra xem cả id và phone đều nhập đúng, trường hợp 3 kiểm tra id có nhưng phone null, trường hợp 4 kiểm tra id null và phone có, mỗi trường hợp sẽ có từng log riêng trong v_msg
+
+   ```sql
+   BEGIN
+   DECLARE v_found INT DEFAULT 0;
+    -- Khởi tạo giá trị ban đầu
+    SET v_total_debt = 0;
+    SET v_msg = '';
+
+    IF p_id IS NULL AND p_phone IS NULL THEN
+         SET v_msg = 'Lỗi: Thiếu thông tin tra cứu (ID hoặc SĐT)';
+         SET v_total_debt = 0;
+    ELSEIF p_id IS NOT NULL AND p_phone IS NOT NULL THEN
+         SELECT COUNT(*), COALESCE(MAX(pi.total_due), 0) INTO v_found, v_total_debt
+         FROM patients p
+         JOIN Patient_Invoices pi ON pi.patient_id = p.patient_id
+         WHERE p.patient_id = p_id AND p.phone = p_phone;
+
+         IF v_found = 0 THEN
+            SET v_msg = 'Không tìm thấy bệnh nhân khớp ID và số điện thoại'
+         ELSE
+            SET v_msg = 'Tra cứu thành công';
+         END IF;
+    -- TRƯỜNG HỢP 1: Ưu tiên tra cứu theo ID bệnh nhân
+    ELSEIF p_id IS NOT NULL THEN
+        SELECT COUNT(*), COALESCE(MAX(pi.total_due), 0) INTO v_found, v_total_debt
+        FROM patients p
+        JOIN Patient_Invoices pi ON pi.patient_id = p.patient_id
+        WHERE p.patient_id = p_id;
+
+        IF v_found = 0 THEN
+            SET v_msg = 'Không tìm thấy bệnh nhân khớp ID và số điện thoại'
+        ELSE
+            SET v_msg = 'Tra cứu thành công';
+        END IF;
+
+    -- TRƯỜNG HỢP 2: Nếu không có ID, tra cứu theo Số điện thoại
+    ELSEIF p_phone IS NOT NULL THEN
+        SELECT COUNT(*), COALESCE(MAX(pi.total_due), 0) INTO v_found, v_total_debt
+        FROM patients p
+        JOIN Patient_Invoices pi ON pi.patient_id = p.patient_id
+        WHERE p.phone = p_phone;
+
+        IF v_found = 0 THEN
+            SET v_msg = 'Không tìm thấy bệnh nhân khớp ID và số điện thoại';
+        ELSE
+            SET v_msg = 'Tra cứu thành công';
+        END IF;
+    END IF;
+   ```
+
+   - Thứ hai em chọn cách dùng select link hoạt khi vẫn sẽ join lại giống một phần của cách 1 nhưng mà nó chỉ sử dụng 2 vòng if để kiểm tra có 1 trong 2 trường có dữ liệu khác null hay không rồi mới join lại và kiểm tra điều kiện theo toán tử or cho các trường hợp.
+
+   ```sql
+   IF p_id IS NULL AND p_phone IS NULL THEN
+        SET v_total_dept = 0;
+        SET v_msg = 'Vui lòng nhập ID hoặc số điện thoại';
+    ELSE
+
+        SELECT pi.total_due INTO v_total_dept
+        FROM Patients p
+        JOIN Patient_Invoices pi
+            ON p.patient_id = pi.patient_id
+        WHERE
+            (p_id IS NOT NULL AND p.patient_id = p_id)
+            OR
+            (p_id IS NULL AND p_phone IS NOT NULL AND p.phone = p_phone)
+        LIMIT 1;
+
+        IF v_total_dept IS NULL THEN
+            SET v_total_dept = 0;
+            SET v_msg = 'Không tìm thấy bệnh nhân';
+        ELSE
+            SET v_msg = 'Tra cứu thành công';
+        END IF;
+
+    END IF;
+   ```
+
 3. So sánh & Lựa chọn: Lập bảng so sánh Ưu/Nhược điểm của 2 cách trên.
 
 |        | Ưu điểm                                                                       | Nhược điểm                                                                                     |
@@ -21,11 +98,58 @@
 
 # Thiết kế luồng code:
 
-- B1: Tạo procedure
-- B2: Xét từng trường hợp về trạng thái của id và phone
-  - B3: Nếu id hoặc phone không null thì select ra tổng nợ
-  - B4: Kiểm tra số nợ đó có Null không
-    - B5: Nếu NULL thì in lỗi không tìm thấy thông tin và gán tổng nợ bằng 0
-    - B6: Nếu không Null thì thông báo thành công
-- B7: Xét các trường hợp còn lại tương tự các bước trên
-- B8: Chạy procedure và kiểm tra kết quả
+# Thiết kế luồng xử lý Procedure GetPatientDebt
+
+- B1: Tạo Stored Procedure `GetPatientDebt` với 4 tham số:
+  - `p_id`: mã bệnh nhân truyền vào.
+  - `p_phone`: số điện thoại bệnh nhân truyền vào.
+  - `v_total_dept`: biến OUT trả về tổng nợ.
+  - `v_msg`: biến OUT trả về thông báo trạng thái.
+
+- B2: Khởi tạo giá trị mặc định:
+  - Gán `v_total_dept = 0`.
+  - Gán `v_msg = ''`.
+  - Khai báo biến `v_count` để kiểm tra dữ liệu có tồn tại hay không.
+
+- B3: Kiểm tra nếu người dùng có nhập `p_id`.
+  - Nếu `p_id IS NOT NULL`, hệ thống ưu tiên tìm kiếm theo mã bệnh nhân.
+  - Đếm số bản ghi trong bảng `Patient_Invoices` có `patient_id = p_id`.
+
+- B4: Xử lý kết quả khi tìm theo `p_id`.
+  - Nếu `v_count > 0`, tức là tìm thấy bệnh nhân có công nợ:
+    - Lấy `total_due` từ bảng `Patient_Invoices`.
+    - Gán kết quả vào `v_total_dept`.
+    - Gán `v_msg = 'Tra cứu thành công'`.
+  - Nếu `v_count = 0`, tức là không tìm thấy bệnh nhân:
+    - Gán `v_total_dept = 0`.
+    - Gán `v_msg = 'Không tìm thấy bệnh nhân'`.
+
+- B5: Nếu không nhập `p_id` nhưng có nhập `p_phone`.
+  - Kiểm tra điều kiện `p_id IS NULL AND p_phone IS NOT NULL`.
+  - Đếm số bản ghi trong bảng `Patients` có `phone = p_phone`.
+
+- B6: Xử lý kết quả khi tìm theo `p_phone`.
+  - Nếu `v_count > 0`, tức là tìm thấy số điện thoại trong bảng `Patients`:
+    - Dùng số điện thoại để tìm ra `patient_id`.
+    - Dùng `patient_id` đó để truy vấn bảng `Patient_Invoices`.
+    - Lấy `total_due` và gán vào `v_total_dept`.
+    - Gán `v_msg = 'Tra cứu thành công'`.
+  - Nếu `v_count = 0`, tức là số điện thoại không tồn tại:
+    - Gán `v_total_dept = 0`.
+    - Gán `v_msg = 'Không tìm thấy bệnh nhân'`.
+
+- B7: Nếu người dùng không nhập cả `p_id` và `p_phone`.
+  - Hệ thống không thực hiện truy vấn lấy công nợ.
+  - Gán `v_total_dept = 0`.
+  - Gán `v_msg = 'Không tìm thấy id hay số điện thoại'`.
+
+- B8: Kết thúc Procedure.
+  - Frontend hoặc người dùng nhận kết quả thông qua 2 biến OUT:
+    - `v_total_dept`: tổng nợ cần hiển thị.
+    - `v_msg`: trạng thái tra cứu.
+
+- B9: Viết các lệnh `CALL` để kiểm thử các trường hợp:
+  - Chỉ truyền ID.
+  - Chỉ truyền Phone.
+  - Không truyền cả ID và Phone.
+  - Truyền dữ liệu không tồn tại.

@@ -29,39 +29,67 @@ INSERT INTO Patient_Invoices (patient_id, total_due) VALUES
 (1, 1500000.00), -- Đã sửa: Nợ 1.5tr để test bài Giải phóng giường bệnh
 (2, 0),
 (3, 0);
+
 DROP PROCEDURE IF EXISTS GetPatientDebt;
 DELIMITER // 
-CREATE PROCEDURE GetPatientDebt  (IN p_id INT, IN p_phone VARCHAR(15), OUT v_total_dept DECIMAL(12,2), OUT v_msg VARCHAR(255)) 
+
+CREATE PROCEDURE GetPatientDebt (
+    IN p_id INT, 
+    IN p_phone VARCHAR(15), 
+    OUT v_total_debt DECIMAL(12,2), 
+    OUT v_msg VARCHAR(255)
+) 
 BEGIN
-	SET v_total_dept = NULL;
-	SET v_msg = '';
-    
-	IF p_id IS NOT NULL THEN 
-		SELECT total_due INTO v_total_dept FROM Patient_Invoices WHERE patient_id = p_id;
-        IF v_total_dept IS NULL THEN
-            SET v_total_dept = 0;
-            SET v_msg = 'Không tìm thấy bệnh nhân';
-        ELSE
-            SET v_msg = 'Tra cứu thành công';
+	DECLARE v_found INT DEFAULT 0;
+    -- Khởi tạo giá trị ban đầu
+    SET v_total_debt = 0;
+    SET v_msg = '';
+	
+    IF p_id IS NULL AND p_phone IS NULL THEN
+		SET v_msg = 'Lỗi: Thiếu thông tin tra cứu (ID hoặc SĐT)';
+        SET v_total_debt = 0;
+	ELSEIF p_id IS NOT NULL AND p_phone IS NOT NULL THEN
+		SELECT COUNT(*), COALESCE(MAX(pi.total_due), 0) INTO v_found, v_total_debt
+        FROM patients p
+        JOIN Patient_Invoices pi ON pi.patient_id = p.patient_id
+        WHERE p.patient_id = p_id AND p.phone = p_phone;
+        
+        IF v_found = 0 THEN
+			SET v_msg = 'Không tìm thấy bệnh nhân khớp ID và số điện thoại';
+		ELSE 
+			SET v_msg = 'Tra cứu thành công';
         END IF;
-    ELSEIF p_id IS NULL AND p_phone IS NOT NULL THEN 
-		SELECT total_due INTO v_total_dept FROM Patient_Invoices WHERE (SELECT patient_id FROM Patients WHERE phone = p_phone) = patient_id;
-        IF v_total_dept IS NULL THEN
-            SET v_total_dept = 0;
-            SET v_msg = 'Không tìm thấy bệnh nhân';
-        ELSE
-            SET v_msg = 'Tra cứu thành công';
+    -- TRƯỜNG HỢP 1: Ưu tiên tra cứu theo ID bệnh nhân
+    ELSEIF p_id IS NOT NULL THEN 
+        SELECT COUNT(*), COALESCE(MAX(pi.total_due), 0) INTO v_found, v_total_debt
+        FROM patients p
+        JOIN Patient_Invoices pi ON pi.patient_id = p.patient_id
+        WHERE p.patient_id = p_id;
+        
+        IF v_found = 0 THEN
+			SET v_msg = 'Không tìm thấy bệnh nhân khớp ID và số điện thoại';
+		ELSE 
+			SET v_msg = 'Tra cứu thành công';
         END IF;
-    ELSEIF p_id IS NOT NULL AND p_phone IS NULL THEN 
-		SET v_msg = 'Tra cứu thất bại';
-        SET v_total_dept = 0;
-	ELSE 
-		SET v_msg = 'Không tìm thấy id hay số điện thoại';
-	END IF;
+
+    -- TRƯỜNG HỢP 2: Nếu không có ID, tra cứu theo Số điện thoại
+    ELSEIF p_phone IS NOT NULL THEN 
+        SELECT COUNT(*), COALESCE(MAX(pi.total_due), 0) INTO v_found, v_total_debt
+        FROM patients p
+        JOIN Patient_Invoices pi ON pi.patient_id = p.patient_id
+        WHERE p.phone = p_phone;
+        
+        IF v_found = 0 THEN
+			SET v_msg = 'Không tìm thấy bệnh nhân khớp ID và số điện thoại';
+		ELSE 
+			SET v_msg = 'Tra cứu thành công';
+        END IF;
+    END IF;
+
 END //
 DELIMITER ;
 
-CALL GetPatientDebt (2, NULL, @total_dept, @msg);
+CALL GetPatientDebt (1, NULL, @total_dept, @msg);
 SELECT @total_dept, @msg;
 
 CALL GetPatientDebt (NULL, '0923333444', @total_dept, @msg);
